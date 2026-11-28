@@ -595,7 +595,10 @@ impl SpendApp {
             if ui.selectable_label(!self.show_kanban, "Table").clicked() {
                 self.show_kanban = false;
             }
-            if ui.selectable_label(self.show_kanban, "Kanban Board").clicked() {
+            if ui
+                .selectable_label(self.show_kanban, "Kanban Board")
+                .clicked()
+            {
                 self.show_kanban = true;
             }
             ui.separator();
