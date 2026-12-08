@@ -92,3 +92,7 @@ cd webapp; .\start.ps1
 ## License
 
 MIT OR Apache-2.0
+
+## Product Requirements
+
+- [Product Requirements Document (PRD)](docs/PRD.md) — plain-language overview (Part 1) and engineering specification (Part 2).
