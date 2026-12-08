@@ -1,5 +1,17 @@
 # SpendCraft PRD
 
+## Part 1: What SpendCraft Is (For Founders & Friends)
+
+Small-business spending adds up fast: train tickets, client coffees, cloud hosting bills, office supplies, and hardware orders. Without a clear routine, receipts end up crumpled in coat pockets and nobody knows whether a purchase was approved or within budget.
+
+**SpendCraft** is a straightforward, local expense and spending-policy desk for small teams. You log purchases and receipts, check them against simple company spending rules (like per-purchase limits or required approvals), categorize what is tax-deductible, and hand clean, approved expense records straight over to your bookkeeping app.
+
+**What SpendCraft deliberately does not do:** It does not issue corporate credit cards, pull money from your bank account, or file tax claims directly.
+
+---
+
+## Part 2: Engineering & Acceptance Specification
+
 Status 13 November 2026.
 
 ## What it does
