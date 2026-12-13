@@ -18,7 +18,7 @@ Status 13 November 2026.
 
 - Expense claims and trips in SQLite.
 - Approve, reject, convert a trip to a claim, batch reimbursements.
-- `calculate_kilometergeld` and `calculate_tagesdiaeten` in integer cents, with tests (car 42 cents/km, `car_2026` at 50 cents/km, full day, partial day, meal deduction).
+- `calculate_kilometergeld` and `calculate_tagesdiaeten` in integer cents, with tests. Rates are dated by trip day (`at_travel_rates_on`): until 2024 car 42 c/km and EUR 26.40 per day; from 2025 car 50 c/km, passenger 15 c/km, EUR 30 per day, EUR 2.50 per started hour above 3 hours, EUR 15 off per free lunch or dinner, EUR 17 per night; from 1 July 2025 motorcycle and bicycle 25 c/km. `car_2026` is an old alias of `car`.
 - `STATUTORY_RATES_AS_OF` names the compiled ruleset `at-estg-26` and says the Verordnung date is not in this repository.
 - `calculate_uk_amap` is HMRC approved mileage for tax year 2026 to 2027 (`uk-amap-2026`): 55p per mile for a car or van on the first 10,000 business miles from 6 April 2026, then 25p, motorcycle 24p, bicycle 20p, and 5p per passenger mile for a car or van. The caller passes miles already paid in that tax year. Checked against GOV.UK on 13 November 2026.
 - `calculate_us_business_mileage` is the IRS business standard mileage rate for a 2026 trip date (`us-irs-mileage-2026`): 72.5 cents per mile through 30 June 2026, then 76 cents. Charity and medical rates are not this function. Checked against irs.gov on 13 November 2026.

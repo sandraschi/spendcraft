@@ -2,7 +2,7 @@
 #![deny(clippy::expect_used)]
 #![deny(clippy::panic)]
 
-use chrono::Local;
+use chrono::{Local, NaiveDate};
 use craft_biz::bus::Bus;
 use craft_biz::BizError;
 use serde::{Deserialize, Serialize};
@@ -193,9 +193,10 @@ impl SpendService {
     ///
     /// Employee, country, and hours or kilometres are required. A missing
     /// country is not treated as Austria, and a missing duration is not
-    /// treated as 8 hours. The mileage row is `car` (42 c/km) unless the
-    /// event names `car_2026`, `bicycle`, or `motorcycle`. The claim note
-    /// includes [`STATUTORY_RATES_AS_OF`].
+    /// treated as 8 hours. The mileage row is `car` unless the event names
+    /// `bicycle` or `motorcycle` (`car_2026` is an old alias of `car`). Rates
+    /// follow the optional `date` (YYYY-MM-DD, the trip day), otherwise today.
+    /// The claim note includes [`STATUTORY_RATES_AS_OF`] and the trip day.
     pub fn drain_inbox(&self) -> Result<DrainSummary, SpendCoreError> {
         let mut created = Vec::new();
         let Some(bus) = &self.bus else {
@@ -269,10 +270,23 @@ impl SpendService {
         };
         let free_lunch = optional_bool(payload, "free_lunch")?.unwrap_or(false);
         let free_dinner = optional_bool(payload, "free_dinner")?.unwrap_or(false);
+        let today = Local::now().date_naive();
+        let trip_day = match optional_str(payload, "date") {
+            Some(text) => NaiveDate::parse_from_str(text, "%Y-%m-%d").map_err(|_| {
+                SpendCoreError::Validation(format!("date must be YYYY-MM-DD: {text}"))
+            })?,
+            None => today,
+        };
 
-        let per_diem =
-            SpendStore::calculate_foreign_per_diem(country, hours, false, free_lunch, free_dinner);
-        let mileage = SpendStore::calculate_kilometergeld(km, vehicle);
+        let per_diem = SpendStore::calculate_per_diem_on(
+            country,
+            hours,
+            false,
+            free_lunch,
+            free_dinner,
+            trip_day,
+        );
+        let mileage = SpendStore::calculate_trip_allowance_on(km, vehicle, 0, trip_day).1;
         let total = per_diem + mileage;
         if total <= 0 {
             return Err(SpendCoreError::Validation(
@@ -284,7 +298,6 @@ impl SpendService {
         if self.store.get_claim(&claim_id).is_ok() {
             return Ok(None);
         }
-        let today = Local::now().date_naive();
         self.store.submit_claim_extended(
             &claim_id,
             employee_id,
@@ -300,7 +313,7 @@ impl SpendService {
             None,
             None,
             Some(&format!(
-                "{STATUTORY_RATES_AS_OF}; {hours}h in {country} ({per_diem}c), {km}km {vehicle} ({mileage}c)"
+                "{STATUTORY_RATES_AS_OF}; trip {trip_day}; {hours}h in {country} ({per_diem}c), {km}km {vehicle} ({mileage}c)"
             )),
         )?;
         Ok(Some(claim_id))
@@ -405,7 +418,8 @@ mod tests {
                 "employee_name": "Ada",
                 "country": "AT",
                 "hours": 12.0,
-                "km": 10.0
+                "km": 10.0,
+                "date": "2024-06-03"
             }),
         )
         .map_err(|e| e.to_string())?;
@@ -416,11 +430,25 @@ mod tests {
             json!({"employee_id": "EMP-ADA"}),
         )
         .map_err(|e| e.to_string())?;
+        bus.emit(
+            "teamcraft",
+            "spendcraft",
+            "travel.logged",
+            json!({
+                "employee_id": "EMP-ADA",
+                "employee_name": "Ada",
+                "country": "AT",
+                "hours": 12.0,
+                "km": 10.0,
+                "date": "2026-03-02"
+            }),
+        )
+        .map_err(|e| e.to_string())?;
 
         let store = SpendStore::open_in_memory().map_err(|e| e.to_string())?;
         let service = SpendService::new(store, Some(bus));
         let summary = service.drain_inbox().map_err(|e| e.to_string())?;
-        if summary.processed != 2 || summary.created_claims.len() != 1 {
+        if summary.processed != 3 || summary.created_claims.len() != 2 {
             return Err(format!(
                 "processed {} created {}",
                 summary.processed,
@@ -431,12 +459,21 @@ mod tests {
             .store()
             .get_claim(&summary.created_claims[0])
             .map_err(|e| e.to_string())?;
+        // 2024 rates: 26.40 day + 10 km * 42 c.
         if claim.status != ClaimStatus::Submitted || claim.amount_cents != 3060 {
             return Err(format!("claim {:?} {}", claim.status, claim.amount_cents));
         }
         let notes = claim.notes.unwrap_or_default();
-        if !notes.contains("ruleset=at-estg-26") {
+        if !notes.contains("ruleset=at-estg-26") || !notes.contains("trip 2024-06-03") {
             return Err(notes);
+        }
+        // 2026 rates: 30.00 day + 10 km * 50 c.
+        let current = service
+            .store()
+            .get_claim(&summary.created_claims[1])
+            .map_err(|e| e.to_string())?;
+        if current.amount_cents != 3500 {
+            return Err(format!("2026 claim {}", current.amount_cents));
         }
         let bus = service.bus().ok_or("bus dropped")?;
         let pending = bus.pending("spendcraft").map_err(|e| e.to_string())?;

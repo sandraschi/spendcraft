@@ -19,7 +19,7 @@ back. It does not issue cards, pull money from your account or file tax claims.
 - **Expense claims** with category, amount, input VAT split (20, 10, 13 percent, exempt) and the
   small-invoice check below EUR 400.
 - **Approve, reject**, list and show claims.
-- **Kilometergeld** (car 42 cents/km, `car_2026` 50 cents/km, bicycle, motorcycle).
+- **Kilometergeld** by trip day (since July 2025: car 50 cents/km, bicycle and motorcycle 25, each passenger 15; 2024 trips use the 2024 rates).
 - **Tagesdiaeten**: domestic and foreign per diems with meal deductions.
 - **UK and US mileage** tables for 2026 (`calc-uk`, `calc-us`).
 - **SEPA credit transfer** (`pain.001.001.03`) for reimbursements.

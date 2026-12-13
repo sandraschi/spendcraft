@@ -69,8 +69,8 @@ pub fn seed_demo_at(path: &std::path::Path) -> Result<usize, String> {
             "Lukas Gruber",
             Some("AT483200000012345864"),
             "travel_per_diem",
-            2640,
-            2640,
+            3000,
+            3000,
             0,
             "NONE",
             true,
@@ -140,13 +140,13 @@ pub fn run_smoke_checks() -> Result<(), Box<dyn std::error::Error>> {
 
     // 1. Austrian statutory Tagesdiäten check
     let diaeten = SpendStore::calculate_tagesdiaeten(12.0, false, false);
-    if diaeten != 2640 {
+    if diaeten != 3000 {
         return Err("Austrian per diem calculation mismatch".into());
     }
 
-    // 2. Fahrtenbuch Kilometergeld check with passengers
+    // 2. Fahrtenbuch Kilometergeld check with passengers (50 c + 2 * 15 c)
     let (rate, km_allowance) = SpendStore::calculate_trip_allowance(100.0, "car", 2);
-    if rate != 52 || km_allowance != 5200 {
+    if rate != 80 || km_allowance != 8000 {
         return Err("Fahrtenbuch passenger surcharge mismatch".into());
     }
 
@@ -163,8 +163,8 @@ pub fn run_smoke_checks() -> Result<(), Box<dyn std::error::Error>> {
         "Sandra Schipal",
         Some("AT000000000000000000"),
         "travel_per_diem",
-        2640,
-        2640,
+        3000,
+        3000,
         0,
         "NONE",
         true,
@@ -173,7 +173,7 @@ pub fn run_smoke_checks() -> Result<(), Box<dyn std::error::Error>> {
         None,
         Some("Smoke Austrian per-diem check"),
     )?;
-    if claim.amount_cents != 2640 {
+    if claim.amount_cents != 3000 {
         return Err("Claim submission cents mismatch".into());
     }
 
@@ -1021,32 +1021,26 @@ impl SpendApp {
                         let lbl = ui.label("Vehicle:");
                         egui::ComboBox::from_id_salt("vehicle_select")
                             .selected_text(match self.new_trip_vehicle.as_str() {
-                                "car" => "Car (PKW standard: €0.42/km)",
-                                "car_2026" => "Car 2026 Reform (€0.50/km)",
-                                "bicycle" => "Bicycle / E-Bike (€0.40/km)",
-                                "motorcycle" => "Motorcycle (€0.24/km)",
+                                "car" | "car_2026" => "Car (PKW: €0.50/km)",
+                                "bicycle" => "Bicycle / E-Bike (€0.25/km)",
+                                "motorcycle" => "Motorcycle (€0.25/km)",
                                 _ => "Car (Standard)",
                             })
                             .show_ui(ui, |ui| {
                                 ui.selectable_value(
                                     &mut self.new_trip_vehicle,
                                     "car".into(),
-                                    "Car (PKW: €0.42/km)",
-                                );
-                                ui.selectable_value(
-                                    &mut self.new_trip_vehicle,
-                                    "car_2026".into(),
-                                    "Car 2026 Reform (€0.50/km)",
+                                    "Car (PKW: €0.50/km)",
                                 );
                                 ui.selectable_value(
                                     &mut self.new_trip_vehicle,
                                     "bicycle".into(),
-                                    "Bicycle (€0.40/km)",
+                                    "Bicycle (€0.25/km)",
                                 );
                                 ui.selectable_value(
                                     &mut self.new_trip_vehicle,
                                     "motorcycle".into(),
-                                    "Motorcycle (€0.24/km)",
+                                    "Motorcycle (€0.25/km)",
                                 );
                             })
                             .response
@@ -1066,7 +1060,7 @@ impl SpendApp {
                         ui.add(egui::DragValue::new(&mut self.new_trip_passengers).range(0..=8))
                             .labelled_by(lbl.id);
                         ui.label(
-                            RichText::new("(+€0.05/km statutory surcharge per passenger)").weak(),
+                            RichText::new("(+€0.15/km statutory surcharge per passenger)").weak(),
                         );
                     });
 
@@ -1182,7 +1176,7 @@ impl SpendApp {
                         let lbl = ui.label("Destination Country:");
                         egui::ComboBox::from_id_salt("country_select")
                             .selected_text(match self.calc_country.as_str() {
-                                "AT" => "Österreich (Inland: €26.40/day)",
+                                "AT" => "Österreich (Inland: €30.00/day)",
                                 "DE" => "Deutschland (€35.30/day)",
                                 "CH" => "Schweiz (€42.40/day)",
                                 "IT" => "Italien (€36.00/day)",
@@ -1205,13 +1199,13 @@ impl SpendApp {
                         let lbl = ui.label("Travel Hours:");
                         ui.add(egui::DragValue::new(&mut self.calc_hours).range(0.0..=24.0).speed(0.5))
                             .labelled_by(lbl.id);
-                        ui.label(RichText::new("(>3h threshold, >=11h full day rate)").weak());
+                        ui.label(RichText::new("(nothing up to 3h, 1/12 per started hour, full day above 11h)").weak());
                     });
 
                     ui.horizontal(|ui| {
                         ui.label("Provided Meals Deductions:");
                     });
-                    ui.checkbox(&mut self.calc_free_breakfast, "Breakfast provided by hotel (-15%)");
+                    ui.checkbox(&mut self.calc_free_breakfast, "Breakfast provided by hotel (-15%, abroad only)");
                     ui.checkbox(&mut self.calc_free_lunch, "Lunch provided by employer/host (-50%)");
                     ui.checkbox(&mut self.calc_free_dinner, "Dinner provided by employer/host (-50%)");
 

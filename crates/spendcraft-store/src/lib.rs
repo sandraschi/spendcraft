@@ -2,7 +2,7 @@
 #![deny(clippy::expect_used)]
 #![deny(clippy::panic)]
 
-use chrono::{DateTime, NaiveDate, Utc};
+use chrono::{DateTime, Datelike, NaiveDate, Utc};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -130,11 +130,13 @@ pub const BMF_PER_DIEM_RATES: &[PerDiemRates] = &[
     PerDiemRates {
         country_code: "AT",
         country_name: "Österreich (Inland)",
-        daily_cents: 2640,
-        hourly_cents: 220,
-        lunch_deduction_cents: 1320,
-        dinner_deduction_cents: 1320,
-        breakfast_deduction_cents: 396,
+        // Current domestic figures for display. The calculators take the
+        // domestic row from at_travel_rates_on(trip day) instead.
+        daily_cents: 3000,
+        hourly_cents: 250,
+        lunch_deduction_cents: 1500,
+        dinner_deduction_cents: 1500,
+        breakfast_deduction_cents: 0,
     },
     PerDiemRates {
         country_code: "DE",
@@ -201,14 +203,85 @@ pub const BMF_PER_DIEM_RATES: &[PerDiemRates] = &[
     },
 ];
 
-/// Which statutory table this binary was compiled with.
+/// Which Austrian statutory tables this binary carries (§26 Z 4 EStG).
 ///
-/// Domestic Tagesdiäten in [`BMF_PER_DIEM_RATES`] are €26.40 from 11 hours and
-/// €2.20 per started hour from 3 hours. `car` is 42 cents/km. `car_2026` is
-/// 50 cents/km and is not the default. This repository does not store a BMF
-/// Verordnung date for either figure. Confirm the year before a filing.
-pub const STATUTORY_RATES_AS_OF: &str =
-    "compiled-undated; ruleset=at-estg-26; car=42c/km; car_2026=50c/km; AT-day=2640c";
+/// Rates are chosen by the trip day, see [`at_travel_rates_on`]. Checked on
+/// 13 December 2026 against bmf.gv.at (Kilometergeld) and usp.gv.at
+/// (Reisekosten). Confirm again before a filing if the law changes.
+pub const STATUTORY_RATES_AS_OF: &str = "checked=2026-12-13; ruleset=at-estg-26 dated by trip day; to 2024-12-31 car=42c/km moto=24c bike=38c passenger=5c AT-day=2640c AT-hour=220c meal=-1320c night=1500c; from 2025-01-01 car=50c moto=50c bike=50c passenger=15c AT-day=3000c AT-hour=250c meal=-1500c night=1700c; from 2025-07-01 moto=25c bike=25c; sources=bmf.gv.at/steuern/fahrzeuge/kilometergeld.html, usp.gv.at reisekosten";
+
+/// Austrian travel rates in force on one day, all in cents.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AtTravelRates {
+    pub ruleset: &'static str,
+    pub car_cents_per_km: i64,
+    pub motorcycle_cents_per_km: i64,
+    pub bicycle_cents_per_km: i64,
+    pub passenger_cents_per_km: i64,
+    /// Domestic Tagesgeld for a trip of more than 11 hours.
+    pub day_cents: i64,
+    /// One twelfth of the day rate per started hour, for more than 3 hours.
+    pub hour_cents: i64,
+    /// Taken off for each free lunch or dinner. A free breakfast changes nothing.
+    pub meal_deduction_cents: i64,
+    /// Domestic Nächtigungsgeld per night, breakfast included.
+    pub night_cents: i64,
+}
+
+/// Until 31 December 2024.
+pub const AT_RATES_UNTIL_2024: AtTravelRates = AtTravelRates {
+    ruleset: "at-estg-26-2024",
+    car_cents_per_km: 42,
+    motorcycle_cents_per_km: 24,
+    bicycle_cents_per_km: 38,
+    passenger_cents_per_km: 5,
+    day_cents: 2640,
+    hour_cents: 220,
+    meal_deduction_cents: 1320,
+    night_cents: 1500,
+};
+
+/// 1 January to 30 June 2025 (Progressionsabgeltungsgesetz 2025).
+pub const AT_RATES_2025_H1: AtTravelRates = AtTravelRates {
+    ruleset: "at-estg-26-2025-01",
+    car_cents_per_km: 50,
+    motorcycle_cents_per_km: 50,
+    bicycle_cents_per_km: 50,
+    passenger_cents_per_km: 15,
+    day_cents: 3000,
+    hour_cents: 250,
+    meal_deduction_cents: 1500,
+    night_cents: 1700,
+};
+
+/// From 1 July 2025 (Budgetbegleitgesetz 2025 halved the single-track rates).
+pub const AT_RATES_FROM_2025_07: AtTravelRates = AtTravelRates {
+    ruleset: "at-estg-26-2025-07",
+    car_cents_per_km: 50,
+    motorcycle_cents_per_km: 25,
+    bicycle_cents_per_km: 25,
+    passenger_cents_per_km: 15,
+    day_cents: 3000,
+    hour_cents: 250,
+    meal_deduction_cents: 1500,
+    night_cents: 1700,
+};
+
+/// The Austrian rates for a trip on `day`.
+pub fn at_travel_rates_on(day: NaiveDate) -> AtTravelRates {
+    let ymd = (day.year(), day.month());
+    if ymd < (2025, 1) {
+        AT_RATES_UNTIL_2024
+    } else if ymd < (2025, 7) {
+        AT_RATES_2025_H1
+    } else {
+        AT_RATES_FROM_2025_07
+    }
+}
+
+fn today() -> NaiveDate {
+    Utc::now().date_naive()
+}
 
 /// HMRC approved mileage allowance payments for tax year 2026 to 2027.
 /// Read from GOV.UK on 13 November 2026. Miles, not kilometres.
@@ -545,7 +618,7 @@ impl SpendStore {
         passengers: i64,
     ) -> Result<Trip, SpendStoreError> {
         let (rate_cents, allowance_cents) =
-            Self::calculate_trip_allowance(distance_km, vehicle, passengers);
+            Self::calculate_trip_allowance_on(distance_km, vehicle, passengers, trip_date);
         let now = Utc::now();
 
         let trip = Trip {
@@ -725,30 +798,44 @@ impl SpendStore {
         })
     }
 
-    /// Austrian §26 Z 4 Kilometergeld, in cents.
+    /// Austrian §26 Z 4 Kilometergeld at today's rates, in cents.
     ///
-    /// See [`STATUTORY_RATES_AS_OF`]. `car` is 42 c/km. `car_2026` is 50 c/km
-    /// and is not selected unless the caller names it. Bicycle is 40 c/km,
-    /// motorcycle is 24 c/km, and each passenger adds 5 c/km. An unknown
-    /// vehicle uses the `car` row.
+    /// Use [`Self::calculate_trip_allowance_on`] when the trip day is known.
     pub fn calculate_kilometergeld(km: f64, vehicle: &str) -> i64 {
-        let (rate, allowance) = Self::calculate_trip_allowance(km, vehicle, 0);
-        let _ = rate;
-        allowance
+        Self::calculate_trip_allowance_on(km, vehicle, 0, today()).1
     }
 
+    /// Rate per km and allowance at today's rates, in cents.
     pub fn calculate_trip_allowance(km: f64, vehicle: &str, passengers: i64) -> (i64, i64) {
+        Self::calculate_trip_allowance_on(km, vehicle, passengers, today())
+    }
+
+    /// Rate per km and allowance for a trip on `day`, in cents.
+    ///
+    /// `car` (and the old alias `car_2026`), `motorcycle` and `bicycle` take
+    /// their row from [`at_travel_rates_on`]; each passenger adds the passenger
+    /// rate. An unknown vehicle uses the `car` row.
+    pub fn calculate_trip_allowance_on(
+        km: f64,
+        vehicle: &str,
+        passengers: i64,
+        day: NaiveDate,
+    ) -> (i64, i64) {
+        let rates = at_travel_rates_on(day);
         let base_rate_cents = match vehicle {
-            "car" => 42,
-            "car_2026" => 50,
-            "bicycle" => 40,
-            "motorcycle" => 24,
-            _ => 42,
+            "bicycle" => rates.bicycle_cents_per_km,
+            "motorcycle" => rates.motorcycle_cents_per_km,
+            _ => rates.car_cents_per_km,
         };
-        let passenger_surcharge = passengers.max(0) * 5;
+        let passenger_surcharge = passengers.max(0) * rates.passenger_cents_per_km;
         let total_rate_cents = base_rate_cents + passenger_surcharge;
         let total_allowance = (km * total_rate_cents as f64).round() as i64;
         (total_rate_cents, total_allowance)
+    }
+
+    /// Domestic Nächtigungsgeld for `nights` starting on `day`, in cents.
+    pub fn calculate_naechtigungsgeld_on(nights: i64, day: NaiveDate) -> i64 {
+        nights.max(0) * at_travel_rates_on(day).night_cents
     }
 
     /// HMRC approved mileage for tax year 2026 to 2027, in pence.
@@ -841,21 +928,26 @@ impl SpendStore {
         })
     }
 
-    /// Austrian §26 Z4 EStG Tagesdiäten (Domestic Business Trips):
-    /// Flat rate: 26.40 € for trips >= 11 hours (or full day 12h).
-    /// 3 to 11 hours: 2.20 € per hour (each started hour).
-    /// Under 3 hours: 0.00 €.
-    /// Deductions for provided meals: 13.20 € (50%) per free lunch or dinner.
+    /// Austrian §26 Z 4 EStG domestic Tagesgeld at today's rates, in cents.
     pub fn calculate_tagesdiaeten(hours: f64, free_lunch: bool, free_dinner: bool) -> i64 {
-        Self::calculate_foreign_per_diem("AT", hours, false, free_lunch, free_dinner)
+        Self::calculate_tagesdiaeten_on(hours, free_lunch, free_dinner, today())
     }
 
-    /// BMF Auslandsreisesätze calculation:
-    /// Supports Austria and foreign countries (DE, CH, IT, GB, CZ, HU, US).
-    /// Deductions:
-    /// - Free breakfast: ~15% deduction
-    /// - Free lunch: 50% deduction
-    /// - Free dinner: 50% deduction
+    /// Domestic Tagesgeld for a trip on `day`, in cents.
+    ///
+    /// Nothing for 3 hours or less, one twelfth of the day rate per started
+    /// hour above 3 hours, the full day above 11 hours. Each free lunch or
+    /// dinner takes off the meal deduction, never below zero.
+    pub fn calculate_tagesdiaeten_on(
+        hours: f64,
+        free_lunch: bool,
+        free_dinner: bool,
+        day: NaiveDate,
+    ) -> i64 {
+        Self::calculate_per_diem_on("AT", hours, false, free_lunch, free_dinner, day)
+    }
+
+    /// Per diem at today's rates, in cents. See [`Self::calculate_per_diem_on`].
     pub fn calculate_foreign_per_diem(
         country: &str,
         hours: f64,
@@ -863,32 +955,75 @@ impl SpendStore {
         free_lunch: bool,
         free_dinner: bool,
     ) -> i64 {
-        if hours < 3.0 {
+        Self::calculate_per_diem_on(
+            country,
+            hours,
+            free_breakfast,
+            free_lunch,
+            free_dinner,
+            today(),
+        )
+    }
+
+    /// Per diem for a trip on `day`, in cents.
+    ///
+    /// Austria (and any country without its own row) uses the dated domestic
+    /// rates from [`at_travel_rates_on`]; a free breakfast does not reduce the
+    /// domestic Tagesgeld. Other countries use their BMF row in
+    /// [`BMF_PER_DIEM_RATES`] with the same 3-hour and 11-hour steps.
+    pub fn calculate_per_diem_on(
+        country: &str,
+        hours: f64,
+        free_breakfast: bool,
+        free_lunch: bool,
+        free_dinner: bool,
+        day: NaiveDate,
+    ) -> i64 {
+        if hours.is_nan() || hours <= 3.0 {
             return 0;
         }
-
-        let rates = BMF_PER_DIEM_RATES
+        let foreign = BMF_PER_DIEM_RATES
             .iter()
-            .find(|r| r.country_code.eq_ignore_ascii_case(country))
-            .copied()
-            .unwrap_or(BMF_PER_DIEM_RATES[0]);
+            .find(|r| {
+                !r.country_code.eq_ignore_ascii_case("AT")
+                    && r.country_code.eq_ignore_ascii_case(country)
+            })
+            .copied();
+        let (daily, hourly, breakfast, lunch, dinner) = match foreign {
+            Some(r) => (
+                r.daily_cents,
+                r.hourly_cents,
+                r.breakfast_deduction_cents,
+                r.lunch_deduction_cents,
+                r.dinner_deduction_cents,
+            ),
+            None => {
+                let at = at_travel_rates_on(day);
+                (
+                    at.day_cents,
+                    at.hour_cents,
+                    0,
+                    at.meal_deduction_cents,
+                    at.meal_deduction_cents,
+                )
+            }
+        };
 
-        let base_cents = if hours >= 11.0 {
-            rates.daily_cents
+        let base_cents = if hours > 11.0 {
+            daily
         } else {
-            let started_hours = hours.ceil() as i64;
-            started_hours * rates.hourly_cents
+            (hours.ceil() as i64 * hourly).min(daily)
         };
 
         let mut deductions = 0i64;
         if free_breakfast {
-            deductions += rates.breakfast_deduction_cents;
+            deductions += breakfast;
         }
         if free_lunch {
-            deductions += rates.lunch_deduction_cents;
+            deductions += lunch;
         }
         if free_dinner {
-            deductions += rates.dinner_deduction_cents;
+            deductions += dinner;
         }
 
         (base_cents - deductions).max(0)
@@ -1044,36 +1179,121 @@ fn minor_units(distance: f64, rate: i64) -> i64 {
 mod tests {
     use super::*;
 
+    fn d(y: i32, m: u32, day: u32) -> NaiveDate {
+        NaiveDate::from_ymd_opt(y, m, day).unwrap_or_default()
+    }
+
     #[test]
     fn test_austrian_estg_calculations() {
-        assert!(STATUTORY_RATES_AS_OF.contains("compiled-undated"));
+        assert!(STATUTORY_RATES_AS_OF.contains("checked=2026-12-13"));
         assert!(STATUTORY_RATES_AS_OF.contains("ruleset=at-estg-26"));
-        assert!(STATUTORY_RATES_AS_OF.contains("car=42c/km"));
+        assert!(STATUTORY_RATES_AS_OF.contains("AT-day=3000c"));
 
-        // Kilometergeld. The default car row is 42 c/km. car_2026 is a separate row.
-        let km_cents = SpendStore::calculate_kilometergeld(100.0, "car");
-        assert_eq!(km_cents, 4200);
+        // Today's car rate is 50 c/km; car_2026 is an alias of car.
+        assert_eq!(SpendStore::calculate_kilometergeld(100.0, "car"), 5000);
         assert_eq!(SpendStore::calculate_kilometergeld(100.0, "car_2026"), 5000);
 
-        // Tagesdiäten full day
-        let diaeten_full = SpendStore::calculate_tagesdiaeten(12.0, false, false);
-        assert_eq!(diaeten_full, 2640); // 26.40 EUR
+        // Domestic Tagesgeld 2025 onwards: 30 EUR above 11 hours.
+        assert_eq!(SpendStore::calculate_tagesdiaeten(12.0, false, false), 3000);
+        // 5 started hours * 2.50 = 12.50 EUR.
+        assert_eq!(SpendStore::calculate_tagesdiaeten(5.0, false, false), 1250);
+        // A free lunch takes off 15 EUR.
+        assert_eq!(SpendStore::calculate_tagesdiaeten(12.0, true, false), 1500);
+        assert_eq!(SpendStore::calculate_tagesdiaeten(12.0, true, true), 0);
+    }
 
-        // Tagesdiäten pro-rated 5 hours
-        let diaeten_5h = SpendStore::calculate_tagesdiaeten(5.0, false, false);
-        assert_eq!(diaeten_5h, 1100); // 5h * 2.20 = 11.00 EUR
+    #[test]
+    fn domestic_rates_follow_the_trip_day() {
+        // 2024: 42 c car, 24 c motorcycle, 38 c bicycle, 5 c passenger.
+        let y24 = d(2024, 12, 31);
+        assert_eq!(
+            SpendStore::calculate_trip_allowance_on(100.0, "car", 0, y24),
+            (42, 4200)
+        );
+        assert_eq!(
+            SpendStore::calculate_trip_allowance_on(100.0, "motorcycle", 0, y24).0,
+            24
+        );
+        assert_eq!(
+            SpendStore::calculate_trip_allowance_on(100.0, "bicycle", 0, y24).0,
+            38
+        );
+        assert_eq!(
+            SpendStore::calculate_trip_allowance_on(100.0, "car", 2, y24).0,
+            52
+        );
+        assert_eq!(
+            SpendStore::calculate_tagesdiaeten_on(12.0, false, false, y24),
+            2640
+        );
+        assert_eq!(
+            SpendStore::calculate_tagesdiaeten_on(12.0, true, false, y24),
+            1320
+        );
+        assert_eq!(SpendStore::calculate_naechtigungsgeld_on(1, y24), 1500);
 
-        // With free lunch provided
-        let diaeten_lunch = SpendStore::calculate_tagesdiaeten(12.0, true, false);
-        assert_eq!(diaeten_lunch, 1320); // 26.40 - 13.20 = 13.20 EUR
+        // First half of 2025: 50 c for every vehicle, 15 c passenger.
+        let h1 = d(2025, 6, 30);
+        assert_eq!(
+            SpendStore::calculate_trip_allowance_on(100.0, "motorcycle", 0, h1).0,
+            50
+        );
+        assert_eq!(
+            SpendStore::calculate_trip_allowance_on(100.0, "bicycle", 0, h1).0,
+            50
+        );
+        assert_eq!(
+            SpendStore::calculate_trip_allowance_on(100.0, "car", 2, h1),
+            (80, 8000)
+        );
+        assert_eq!(SpendStore::calculate_naechtigungsgeld_on(2, h1), 3400);
+
+        // From 1 July 2025: single-track vehicles back to 25 c.
+        let h2 = d(2025, 7, 1);
+        assert_eq!(
+            SpendStore::calculate_trip_allowance_on(100.0, "car", 0, h2).0,
+            50
+        );
+        assert_eq!(
+            SpendStore::calculate_trip_allowance_on(100.0, "motorcycle", 0, h2).0,
+            25
+        );
+        assert_eq!(
+            SpendStore::calculate_trip_allowance_on(100.0, "bicycle", 0, h2).0,
+            25
+        );
+        assert_eq!(
+            SpendStore::calculate_tagesdiaeten_on(12.0, false, false, h2),
+            3000
+        );
+    }
+
+    #[test]
+    fn tagesgeld_hour_steps_match_the_usp_table() {
+        // usp.gv.at: up to 3h 0, 3-4h 10.00, 4-5h 12.50, ... 10-11h 27.50, 11-24h 30.00.
+        let day = d(2026, 3, 2);
+        let at = |h: f64| SpendStore::calculate_tagesdiaeten_on(h, false, false, day);
+        assert_eq!(at(3.0), 0);
+        assert_eq!(at(3.5), 1000);
+        assert_eq!(at(4.0), 1000);
+        assert_eq!(at(4.5), 1250);
+        assert_eq!(at(11.0), 2750);
+        assert_eq!(at(11.5), 3000);
+        assert_eq!(at(24.0), 3000);
+        assert_eq!(at(f64::NAN), 0);
+        // A free breakfast does not cut the domestic Tagesgeld.
+        assert_eq!(
+            SpendStore::calculate_per_diem_on("AT", 12.0, true, false, false, day),
+            3000
+        );
     }
 
     #[test]
     fn test_trip_allowance_with_passengers() {
-        // 100km by car with 2 passengers: (42 + 2 * 5) = 52c/km -> 52.00 EUR
+        // Today: 100 km by car with 2 passengers: (50 + 2 * 15) = 80 c/km -> 80.00 EUR
         let (rate, total) = SpendStore::calculate_trip_allowance(100.0, "car", 2);
-        assert_eq!(rate, 52);
-        assert_eq!(total, 5200);
+        assert_eq!(rate, 80);
+        assert_eq!(total, 8000);
     }
 
     #[test]
