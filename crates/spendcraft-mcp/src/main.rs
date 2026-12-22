@@ -372,7 +372,7 @@ fn run_mcp_server(service: SpendService) -> Result<(), Box<dyn std::error::Error
                     "id": id,
                     "result": {
                         "protocolVersion": negotiate_protocol(req.get("params")),
-                        "serverInfo": { "name": "spendcraft-mcp", "version": "0.1.0" },
+                        "serverInfo": { "name": "spendcraft-mcp", "version": env!("CARGO_PKG_VERSION") },
                         "capabilities": { "tools": {} }
                     }
                 });
