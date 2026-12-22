@@ -3478,7 +3478,7 @@ dependencies = [
 
 [[package]]
 name = "spendcraft-app"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "chrono",
  "clap",
@@ -3494,7 +3494,7 @@ dependencies = [
 
 [[package]]
 name = "spendcraft-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "chrono",
  "craft-biz",
@@ -3506,7 +3506,7 @@ dependencies = [
 
 [[package]]
 name = "spendcraft-mcp"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "chrono",
  "clap",
@@ -3520,7 +3520,7 @@ dependencies = [
 
 [[package]]
 name = "spendcraft-store"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "chrono",
  "rusqlite",
