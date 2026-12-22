@@ -3,6 +3,7 @@
 ## 0.2.0 - 2026-12-22
 
 - Fixed: headings in the standalone window showed as empty boxes, because the window never loaded the shared fonts.
+- Fixed: the standalone window never painted its background, so light mode showed dark text on black.
 - Fixed: the MCP server reported version 0.1.0 whatever the real version was.
 - MCP server: the protocol version is negotiated with the client instead of being hardcoded, so clients on an older protocol can connect.
 - Shared window library updated to craft-biz v0.3.7.

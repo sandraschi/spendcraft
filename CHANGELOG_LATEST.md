@@ -7,6 +7,7 @@ Changes since v0.1.0.
 ## What is new
 
 - Fixed: headings in the standalone window showed as empty boxes, because the window never loaded the shared fonts.
+- Fixed: the standalone window never painted its background, so light mode showed dark text on black.
 - Fixed: the MCP server reported version 0.1.0 whatever the real version was.
 - Drag-and-drop board for expense claims, and batch reimbursement.
 - UK approved mileage rates for 2026/27 (`calc-uk`) and US IRS mileage for 2026 (`calc-us`).
