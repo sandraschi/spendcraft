@@ -6,6 +6,7 @@ Changes since v0.1.0.
 
 ## What is new
 
+- Fixed: headings in the standalone window showed as empty boxes, because the window never loaded the shared fonts.
 - Drag-and-drop board for expense claims, and batch reimbursement.
 - UK approved mileage rates for 2026/27 (`calc-uk`) and US IRS mileage for 2026 (`calc-us`).
 - Austrian travel rates depend on the day of the trip (2024, January 2025, July 2025).

@@ -2,6 +2,7 @@
 
 ## 0.2.0 - 2026-12-22
 
+- Fixed: headings in the standalone window showed as empty boxes, because the window never loaded the shared fonts.
 - MCP server: the protocol version is negotiated with the client instead of being hardcoded, so clients on an older protocol can connect.
 - Shared window library updated to craft-biz v0.3.7.
 - Uses the shared craft bus folder, so events from the other crafts arrive.
