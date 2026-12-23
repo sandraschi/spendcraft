@@ -135,7 +135,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let service = SpendService::new(store, bus);
 
     let Some(cmd) = cli.command else {
-        println!("SpendCraft — Local-first expense & Austrian Reisekosten engine. Use --help for subcommands.");
+        println!("SpendCraft - Local-first expense & Austrian Reisekosten engine. Use --help for subcommands.");
         return Ok(());
     };
 

@@ -1,4 +1,4 @@
-# SpendCraft — AGENTS.md
+# SpendCraft - AGENTS.md
 
 Local-first sovereign expense claims, Austrian statutory travel allowances (§26 EStG), and SEPA reimbursement engine.
 

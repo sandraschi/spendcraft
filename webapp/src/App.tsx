@@ -420,7 +420,7 @@ export default function App() {
                 >
                   {BMF_RATES.map(r => (
                     <option key={r.code} value={r.code}>
-                      {r.name} — €{r.daily.toFixed(2)}/day (pro-rata €{r.hourly.toFixed(2)}/h)
+                      {r.name} - €{r.daily.toFixed(2)}/day (pro-rata €{r.hourly.toFixed(2)}/h)
                     </option>
                   ))}
                 </select>

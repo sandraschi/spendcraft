@@ -5,7 +5,7 @@ status: completed
 tags: [spendcraft, expenses, travel, fahrtenbuch, estg, kilometergeld, sepa, craft-biz, webapp]
 ---
 
-# Handover — SpendCraft
+# Handover - SpendCraft
 
 ## What Was Done
 - Overhauled `spendcraft` from an undercooked stub into a polished sovereign back-office app:
