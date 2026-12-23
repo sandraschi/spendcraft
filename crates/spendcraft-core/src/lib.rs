@@ -278,14 +278,9 @@ impl SpendService {
             None => today,
         };
 
-        let per_diem = SpendStore::calculate_per_diem_on(
-            country,
-            hours,
-            false,
-            free_lunch,
-            free_dinner,
-            trip_day,
-        );
+        let per_diem =
+            SpendStore::calculate_per_diem_on(country, hours, free_lunch, free_dinner, trip_day)
+                .map_err(|e| SpendCoreError::Validation(e.to_string()))?;
         let mileage = SpendStore::calculate_trip_allowance_on(km, vehicle, 0, trip_day).1;
         let total = per_diem + mileage;
         if total <= 0 {

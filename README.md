@@ -29,10 +29,9 @@ Installs the Windows app and the CLI (Start Menu shortcut, CLI on the user PATH)
   - **Fahrtenbuch (Audit-Compliant Logbook)**: Complete departure/arrival tracking, origin/destination routes, vehicle classes priced by trip day (since 1 July 2025: PKW €0.50/km, Bicycle €0.25/km, Motorcycle €0.25/km; 2024 and early-2025 trips keep their own rates), and statutory passenger surcharges (*Mitbeförderungszuschlag* +€0.15/km since 2025).
   - **Tagesdiäten (Domestic & BMF Foreign Per Diems)**:
     - Domestic (AT): €30.00 full day above 11 hours, €2.50 per started hour for trips over 3 hours, €15 off per free lunch or dinner (2024 trips: €26.40 / €2.20 / €13.20).
-    - Foreign (BMF Auslandsreisesätze, Austrian rules for a trip abroad): DE (€35.30), CH (€42.40), IT (€36.00), GB (€40.00), CZ (€32.00), HU (€29.00), US (€52.00).
+    - Foreign (Austrian day rates for a trip abroad): the full table the Austrian chamber of commerce publishes, 173 rows as of 1 January 2026, including city and border rows (for example DE €35.30, CH €36.80, IT €35.80, GB €36.80, London €41.40, CZ €31.00, HU €26.60, US €52.30). One twelfth per started hour above 3 hours, the full rate above 11. One meal paid by the employer changes nothing; lunch and dinner both paid leave one third. A country without a row is refused, not paid at the domestic rate. The foreign table is not dated by trip day, and a collective agreement may grant other amounts.
   - **United Kingdom, own mileage table** (`uk-amap-2026`, from 6 April 2026): car or van 55p per mile for the first 10,000 business miles in the tax year, then 25p. Motorcycle 24p. Bicycle 20p. Passenger 5p per mile in a car or van. `spendcraft calc-uk`.
   - **United States, own business mileage table** (`us-irs-mileage-2026`): 72.5 cents per mile through 30 June 2026, 76 cents from 1 July 2026. `spendcraft calc-us <miles> <YYYY-MM-DD>`.
-    - Statutory deductions for provided meals: breakfast (15%), lunch (50%), dinner (50%).
 - **Austrian VAT / UStG Compliance**:
   - Input VAT split: `U20` (20%), `U10` (10%), `U13` (13%), `NONE` (0% / exempt).
   - Automatic *Kleinbetragsrechnung* verification (§11 Abs 6 UStG < €400).

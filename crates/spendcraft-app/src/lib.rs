@@ -151,8 +151,8 @@ pub fn run_smoke_checks() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     // 3. Foreign per diem check (Germany)
-    let de_rate = SpendStore::calculate_foreign_per_diem("DE", 12.0, false, false, false);
-    if de_rate != 3530 {
+    let de_rate = SpendStore::calculate_foreign_per_diem("DE", 12.0, false, false);
+    if !matches!(de_rate, Ok(3530)) {
         return Err("BMF foreign per diem rate mismatch".into());
     }
 
@@ -226,7 +226,6 @@ pub struct SpendApp {
     // Reisekosten Calc State
     calc_country: String,
     calc_hours: f64,
-    calc_free_breakfast: bool,
     calc_free_lunch: bool,
     calc_free_dinner: bool,
     calc_km: f64,
@@ -304,7 +303,6 @@ impl SpendApp {
             new_trip_passengers: 0,
             calc_country: "AT".into(),
             calc_hours: 8.5,
-            calc_free_breakfast: false,
             calc_free_lunch: false,
             calc_free_dinner: false,
             calc_km: 120.0,
@@ -1180,16 +1178,9 @@ impl SpendApp {
                     ui.horizontal(|ui| {
                         let lbl = ui.label("Destination Country:");
                         egui::ComboBox::from_id_salt("country_select")
-                            .selected_text(match self.calc_country.as_str() {
-                                "AT" => "Österreich (Inland: €30.00/day)",
-                                "DE" => "Deutschland (€35.30/day)",
-                                "CH" => "Schweiz (€42.40/day)",
-                                "IT" => "Italien (€36.00/day)",
-                                "GB" => "Großbritannien (€40.00/day)",
-                                "CZ" => "Tschechien (€32.00/day)",
-                                "HU" => "Ungarn (€29.00/day)",
-                                "US" => "USA (€52.00/day)",
-                                _ => "Österreich",
+                            .selected_text(match spendcraft_store::per_diem_rates(&self.calc_country) {
+                                Some(r) => format!("{} (€{:.2}/day)", r.country_name, r.daily_cents as f64 / 100.0),
+                                None => format!("{} (no rate)", self.calc_country),
                             })
                             .show_ui(ui, |ui| {
                                 for r in BMF_PER_DIEM_RATES {
@@ -1210,9 +1201,9 @@ impl SpendApp {
                     ui.horizontal(|ui| {
                         ui.label("Provided Meals Deductions:");
                     });
-                    ui.checkbox(&mut self.calc_free_breakfast, "Breakfast provided by hotel (-15%, abroad only)");
-                    ui.checkbox(&mut self.calc_free_lunch, "Lunch provided by employer/host (-50%)");
-                    ui.checkbox(&mut self.calc_free_dinner, "Dinner provided by employer/host (-50%)");
+                    ui.checkbox(&mut self.calc_free_lunch, "Lunch paid by employer/host");
+                    ui.checkbox(&mut self.calc_free_dinner, "Dinner paid by employer/host");
+                    ui.label(RichText::new("Austria: €15 off per paid meal. Abroad: one paid meal changes nothing, two leave one third.").weak());
 
                     ui.add_space(6.0);
                     ui.horizontal(|ui| {
@@ -1223,23 +1214,24 @@ impl SpendApp {
 
                     ui.add_space(8.0);
                     if ui.button("Calculate Statutory Allowances").clicked() {
-                        let diaeten = SpendStore::calculate_foreign_per_diem(
-                            &self.calc_country,
-                            self.calc_hours,
-                            self.calc_free_breakfast,
-                            self.calc_free_lunch,
-                            self.calc_free_dinner,
-                        );
                         let km_geld = SpendStore::calculate_kilometergeld(self.calc_km, "car");
-                        let total = diaeten + km_geld;
-
-                        self.calc_result = Some(format!(
-                            "Country: {} | Tagesdiäten: {} | Kilometergeld: {} | Total Payout: {}",
-                            self.calc_country,
-                            Money::from_cents(diaeten).format_eur(),
-                            Money::from_cents(km_geld).format_eur(),
-                            Money::from_cents(total).format_eur()
-                        ));
+                        self.calc_result = Some(
+                            match SpendStore::calculate_foreign_per_diem(
+                                &self.calc_country,
+                                self.calc_hours,
+                                self.calc_free_lunch,
+                                self.calc_free_dinner,
+                            ) {
+                                Ok(diaeten) => format!(
+                                    "Country: {} | Tagesdiäten: {} | Kilometergeld: {} | Total Payout: {}",
+                                    self.calc_country,
+                                    Money::from_cents(diaeten).format_eur(),
+                                    Money::from_cents(km_geld).format_eur(),
+                                    Money::from_cents(diaeten + km_geld).format_eur()
+                                ),
+                                Err(e) => format!("Not calculated: {e}"),
+                            },
+                        );
                     }
                 });
             });
@@ -1257,14 +1249,14 @@ impl SpendApp {
                             let diaeten = SpendStore::calculate_foreign_per_diem(
                                 &self.calc_country,
                                 self.calc_hours,
-                                self.calc_free_breakfast,
                                 self.calc_free_lunch,
                                 self.calc_free_dinner,
                             );
                             let km_geld = SpendStore::calculate_kilometergeld(self.calc_km, "car");
-                            let total = diaeten + km_geld;
                             let claim_id = format!("EXP-CALC-{}", Local::now().format("%Y%m%d%H%M%S"));
 
+                            if let Ok(diaeten) = diaeten {
+                            let total = diaeten + km_geld;
                             let _ = self.service.store().submit_claim_extended(
                                 &claim_id,
                                 "EMP-01",
@@ -1283,6 +1275,9 @@ impl SpendApp {
                             );
                             self.refresh();
                             self.toast(format!("Claim {claim_id} created"));
+                            } else {
+                                self.toast("No claim created: no rate for this country".to_string());
+                            }
                         }
                     });
                 } else {

@@ -115,93 +115,8 @@ pub struct SpendStats {
     pub total_mileage_allowance_cents: i64,
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
-pub struct PerDiemRates {
-    pub country_code: &'static str,
-    pub country_name: &'static str,
-    pub daily_cents: i64,
-    pub hourly_cents: i64,
-    pub lunch_deduction_cents: i64,
-    pub dinner_deduction_cents: i64,
-    pub breakfast_deduction_cents: i64,
-}
-
-pub const BMF_PER_DIEM_RATES: &[PerDiemRates] = &[
-    PerDiemRates {
-        country_code: "AT",
-        country_name: "Österreich (Inland)",
-        // Current domestic figures for display. The calculators take the
-        // domestic row from at_travel_rates_on(trip day) instead.
-        daily_cents: 3000,
-        hourly_cents: 250,
-        lunch_deduction_cents: 1500,
-        dinner_deduction_cents: 1500,
-        breakfast_deduction_cents: 0,
-    },
-    PerDiemRates {
-        country_code: "DE",
-        country_name: "Deutschland",
-        daily_cents: 3530,
-        hourly_cents: 294,
-        lunch_deduction_cents: 1412,
-        dinner_deduction_cents: 1412,
-        breakfast_deduction_cents: 530,
-    },
-    PerDiemRates {
-        country_code: "CH",
-        country_name: "Schweiz",
-        daily_cents: 4240,
-        hourly_cents: 353,
-        lunch_deduction_cents: 1696,
-        dinner_deduction_cents: 1696,
-        breakfast_deduction_cents: 636,
-    },
-    PerDiemRates {
-        country_code: "IT",
-        country_name: "Italien",
-        daily_cents: 3600,
-        hourly_cents: 300,
-        lunch_deduction_cents: 1440,
-        dinner_deduction_cents: 1440,
-        breakfast_deduction_cents: 540,
-    },
-    PerDiemRates {
-        country_code: "GB",
-        country_name: "Großbritannien",
-        daily_cents: 4000,
-        hourly_cents: 333,
-        lunch_deduction_cents: 1600,
-        dinner_deduction_cents: 1600,
-        breakfast_deduction_cents: 600,
-    },
-    PerDiemRates {
-        country_code: "CZ",
-        country_name: "Tschechien",
-        daily_cents: 3200,
-        hourly_cents: 267,
-        lunch_deduction_cents: 1280,
-        dinner_deduction_cents: 1280,
-        breakfast_deduction_cents: 480,
-    },
-    PerDiemRates {
-        country_code: "HU",
-        country_name: "Ungarn",
-        daily_cents: 2900,
-        hourly_cents: 242,
-        lunch_deduction_cents: 1160,
-        dinner_deduction_cents: 1160,
-        breakfast_deduction_cents: 435,
-    },
-    PerDiemRates {
-        country_code: "US",
-        country_name: "USA",
-        daily_cents: 5200,
-        hourly_cents: 433,
-        lunch_deduction_cents: 2080,
-        dinner_deduction_cents: 2080,
-        breakfast_deduction_cents: 780,
-    },
-];
+mod per_diem;
+pub use per_diem::{per_diem_rates, PerDiemRates, BMF_PER_DIEM_RATES, FOREIGN_RATES_AS_OF};
 
 /// Which Austrian statutory tables this binary carries (§26 Z 4 EStG).
 ///
@@ -944,89 +859,73 @@ impl SpendStore {
         free_dinner: bool,
         day: NaiveDate,
     ) -> i64 {
-        Self::calculate_per_diem_on("AT", hours, false, free_lunch, free_dinner, day)
+        if hours.is_nan() || hours <= 3.0 {
+            return 0;
+        }
+        let at = at_travel_rates_on(day);
+        let base = if hours > 11.0 {
+            at.day_cents
+        } else {
+            (hours.ceil() as i64 * at.hour_cents).min(at.day_cents)
+        };
+        let meals = i64::from(free_lunch) + i64::from(free_dinner);
+        (base - meals * at.meal_deduction_cents).max(0)
     }
 
     /// Per diem at today's rates, in cents. See [`Self::calculate_per_diem_on`].
     pub fn calculate_foreign_per_diem(
         country: &str,
         hours: f64,
-        free_breakfast: bool,
         free_lunch: bool,
         free_dinner: bool,
-    ) -> i64 {
-        Self::calculate_per_diem_on(
-            country,
-            hours,
-            free_breakfast,
-            free_lunch,
-            free_dinner,
-            today(),
-        )
+    ) -> Result<i64, SpendStoreError> {
+        Self::calculate_per_diem_on(country, hours, free_lunch, free_dinner, today())
     }
 
     /// Per diem for a trip on `day`, in cents.
     ///
-    /// Austria (and any country without its own row) uses the dated domestic
-    /// rates from [`at_travel_rates_on`]; a free breakfast does not reduce the
-    /// domestic Tagesgeld. Other countries use their BMF row in
-    /// [`BMF_PER_DIEM_RATES`] with the same 3-hour and 11-hour steps.
+    /// `AT` uses the dated domestic rates, see
+    /// [`Self::calculate_tagesdiaeten_on`]. Any other code needs a row in
+    /// [`BMF_PER_DIEM_RATES`]; a code without one is an error, never the
+    /// domestic rate. Abroad: nothing up to 3 hours, one twelfth of the day
+    /// rate per started hour, the full rate above 11 hours. One meal paid by
+    /// the employer changes nothing; lunch and dinner both paid leave one
+    /// third. Breakfast never counts. The foreign table is not dated: it is
+    /// the one in force on [`FOREIGN_RATES_AS_OF`].
     pub fn calculate_per_diem_on(
         country: &str,
         hours: f64,
-        free_breakfast: bool,
         free_lunch: bool,
         free_dinner: bool,
         day: NaiveDate,
-    ) -> i64 {
+    ) -> Result<i64, SpendStoreError> {
+        if country.trim().eq_ignore_ascii_case("AT") {
+            return Ok(Self::calculate_tagesdiaeten_on(
+                hours,
+                free_lunch,
+                free_dinner,
+                day,
+            ));
+        }
+        let row = per_diem_rates(country).ok_or_else(|| {
+            SpendStoreError::Validation(format!(
+                "no Austrian foreign day rate for {country:?}; use a code from the rate table"
+            ))
+        })?;
         if hours.is_nan() || hours <= 3.0 {
-            return 0;
+            return Ok(0);
         }
-        let foreign = BMF_PER_DIEM_RATES
-            .iter()
-            .find(|r| {
-                !r.country_code.eq_ignore_ascii_case("AT")
-                    && r.country_code.eq_ignore_ascii_case(country)
-            })
-            .copied();
-        let (daily, hourly, breakfast, lunch, dinner) = match foreign {
-            Some(r) => (
-                r.daily_cents,
-                r.hourly_cents,
-                r.breakfast_deduction_cents,
-                r.lunch_deduction_cents,
-                r.dinner_deduction_cents,
-            ),
-            None => {
-                let at = at_travel_rates_on(day);
-                (
-                    at.day_cents,
-                    at.hour_cents,
-                    0,
-                    at.meal_deduction_cents,
-                    at.meal_deduction_cents,
-                )
-            }
-        };
-
-        let base_cents = if hours > 11.0 {
-            daily
+        let base = if hours > 11.0 {
+            row.daily_cents
         } else {
-            (hours.ceil() as i64 * hourly).min(daily)
+            // Twelfths of the day rate, rounded to the cent.
+            (hours.ceil() as i64 * row.daily_cents + 6) / 12
         };
-
-        let mut deductions = 0i64;
-        if free_breakfast {
-            deductions += breakfast;
-        }
-        if free_lunch {
-            deductions += lunch;
-        }
-        if free_dinner {
-            deductions += dinner;
-        }
-
-        (base_cents - deductions).max(0)
+        Ok(if free_lunch && free_dinner {
+            (base + 1) / 3
+        } else {
+            base
+        })
     }
 
     // --- SEPA Batch Management ---
@@ -1281,9 +1180,9 @@ mod tests {
         assert_eq!(at(11.5), 3000);
         assert_eq!(at(24.0), 3000);
         assert_eq!(at(f64::NAN), 0);
-        // A free breakfast does not cut the domestic Tagesgeld.
+        // A full day with no meal paid; breakfast is not an input at all.
         assert_eq!(
-            SpendStore::calculate_per_diem_on("AT", 12.0, true, false, false, day),
+            SpendStore::calculate_tagesdiaeten_on(12.0, false, false, day),
             3000
         );
     }
@@ -1297,18 +1196,73 @@ mod tests {
     }
 
     #[test]
-    fn test_bmf_foreign_rates() {
-        // Germany: 35.30 EUR full day
-        let de_full = SpendStore::calculate_foreign_per_diem("DE", 12.0, false, false, false);
-        assert_eq!(de_full, 3530);
+    fn foreign_rates_match_the_published_table() -> Result<(), SpendStoreError> {
+        let day = d(2026, 12, 1);
+        let full = |code: &str| SpendStore::calculate_per_diem_on(code, 12.0, false, false, day);
+        // Rows read from the WKO table of 1 January 2026.
+        assert_eq!(full("DE")?, 3530);
+        assert_eq!(full("CH")?, 3680);
+        assert_eq!(full("IT")?, 3580);
+        assert_eq!(full("GB")?, 3680);
+        assert_eq!(full("gb-lon")?, 4140);
+        assert_eq!(full("CZ")?, 3100);
+        assert_eq!(full("HU")?, 2660);
+        assert_eq!(full("US")?, 5230);
+        assert_eq!(full("US-NYC")?, 6540);
+        assert_eq!(full("JP")?, 6560);
+        assert_eq!(per_diem_rates("DE").map(|r| r.night_cents), Some(2790));
+        Ok(())
+    }
 
-        // Germany with free lunch (14.12 EUR deduction)
-        let de_lunch = SpendStore::calculate_foreign_per_diem("DE", 12.0, false, true, false);
-        assert_eq!(de_lunch, 3530 - 1412);
+    #[test]
+    fn foreign_hours_and_meals_follow_the_austrian_rule() -> Result<(), SpendStoreError> {
+        let day = d(2026, 12, 1);
+        let de = |hours, lunch, dinner| {
+            SpendStore::calculate_per_diem_on("DE", hours, lunch, dinner, day)
+        };
+        assert_eq!(de(3.0, false, false)?, 0);
+        // 4 twelfths of 35.30 = 11.77; 11 twelfths = 32.36.
+        assert_eq!(de(3.5, false, false)?, 1177);
+        assert_eq!(de(11.0, false, false)?, 3236);
+        assert_eq!(de(11.5, false, false)?, 3530);
+        // One paid meal changes nothing; two leave one third.
+        assert_eq!(de(12.0, true, false)?, 3530);
+        assert_eq!(de(12.0, false, true)?, 3530);
+        assert_eq!(de(12.0, true, true)?, 1177);
+        Ok(())
+    }
 
-        // Switzerland: 42.40 EUR full day
-        let ch_full = SpendStore::calculate_foreign_per_diem("CH", 12.0, false, false, false);
-        assert_eq!(ch_full, 4240);
+    #[test]
+    fn a_country_without_a_row_is_refused_not_paid_at_home_rates() {
+        let day = d(2026, 12, 1);
+        for code in ["XX", "", "Deutschland", "FRA"] {
+            assert!(
+                SpendStore::calculate_per_diem_on(code, 12.0, false, false, day).is_err(),
+                "{code:?}"
+            );
+        }
+        // Austria itself still works and is the domestic amount.
+        assert_eq!(
+            SpendStore::calculate_per_diem_on("at", 12.0, true, false, day).ok(),
+            Some(1500)
+        );
+    }
+
+    #[test]
+    fn rate_table_has_no_duplicate_or_odd_rows() {
+        let mut codes: Vec<&str> = BMF_PER_DIEM_RATES.iter().map(|r| r.country_code).collect();
+        let rows = codes.len();
+        codes.sort_unstable();
+        codes.dedup();
+        assert_eq!(codes.len(), rows, "duplicate code");
+        // 1 domestic row and the 173 rows of the published table
+        // (Europe 52, Africa 45, America 30, Asia 44, Australia 2).
+        assert_eq!(rows, 174);
+        for r in BMF_PER_DIEM_RATES {
+            assert!((2000..=7000).contains(&r.daily_cents), "{}", r.country_code);
+            assert!((1500..=5500).contains(&r.night_cents), "{}", r.country_code);
+            assert_eq!(r.daily_cents % 10, 0, "{}", r.country_code);
+        }
     }
 
     #[test]
