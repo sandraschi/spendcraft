@@ -182,6 +182,8 @@ pub fn run_smoke_checks() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+pub mod suite;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ActiveTab {
     Claims,
@@ -247,6 +249,9 @@ pub struct SpendApp {
     toast_msg: Option<(String, std::time::Instant)>,
     bar: Bar,
     show_kanban: bool,
+    /// On the suite shell: no own tab row and status line (the shell has
+    /// the rail and the status bar).
+    suite: bool,
 }
 
 impl SpendApp {
@@ -289,7 +294,7 @@ impl SpendApp {
             show_new_claim_modal: false,
             new_claim_id: format!("EXP-{}", Local::now().format("%Y%m%d%H%M")),
             new_claim_emp_id: "EMP-01".into(),
-            new_claim_emp_name: "Sandra Schipal".into(),
+            new_claim_emp_name: String::new(),
             new_claim_iban: "AT021200000123456789".into(),
             new_claim_category: "Travel & Subsistence".into(),
             new_claim_gross: "120,00".into(),
@@ -321,6 +326,7 @@ impl SpendApp {
             toast_msg: None,
             bar: Bar::new(),
             show_kanban: false,
+            suite: false,
         }
     }
 
@@ -478,35 +484,37 @@ impl SpendApp {
         }
 
         // View Tabs
-        ui.horizontal(|ui| {
-            let mut tab_button = |ui: &mut egui::Ui, tab: ActiveTab, label: &str| {
-                let is_active = self.active_tab == tab;
-                let text = if is_active {
-                    RichText::new(label).strong()
-                } else {
-                    RichText::new(label)
-                };
-                if ui.selectable_label(is_active, text).clicked() {
-                    self.active_tab = tab;
-                }
-            };
-
-            tab_button(ui, ActiveTab::Claims, "Claims Inbox");
-            tab_button(ui, ActiveTab::Fahrtenbuch, "Fahrtenbuch (Trips)");
-            tab_button(ui, ActiveTab::Reisekosten, "§26 EStG Engine");
-            tab_button(ui, ActiveTab::SepaBatches, "SEPA pain.001 Batches");
-            if !standalone {
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.button("Refresh").clicked() {
-                        self.refresh();
-                        self.toast("Refreshed data store");
+        if !self.suite {
+            ui.horizontal(|ui| {
+                let mut tab_button = |ui: &mut egui::Ui, tab: ActiveTab, label: &str| {
+                    let is_active = self.active_tab == tab;
+                    let text = if is_active {
+                        RichText::new(label).strong()
+                    } else {
+                        RichText::new(label)
+                    };
+                    if ui.selectable_label(is_active, text).clicked() {
+                        self.active_tab = tab;
                     }
-                });
-            }
-        });
-        ui.add_space(8.0);
-        ui.separator();
-        ui.add_space(6.0);
+                };
+
+                tab_button(ui, ActiveTab::Claims, "Claims Inbox");
+                tab_button(ui, ActiveTab::Fahrtenbuch, "Fahrtenbuch (Trips)");
+                tab_button(ui, ActiveTab::Reisekosten, "§26 EStG Engine");
+                tab_button(ui, ActiveTab::SepaBatches, "SEPA pain.001 Batches");
+                if !standalone {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui.button("Refresh").clicked() {
+                            self.refresh();
+                            self.toast("Refreshed data store");
+                        }
+                    });
+                }
+            });
+            ui.add_space(8.0);
+            ui.separator();
+            ui.add_space(6.0);
+        }
 
         // Tab Content
         match self.active_tab {
@@ -516,6 +524,9 @@ impl SpendApp {
             ActiveTab::SepaBatches => self.render_sepa_view(ui),
         }
 
+        if self.suite {
+            return;
+        }
         ui.add_space(8.0);
         ui.separator();
         // Bottom status line

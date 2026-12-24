@@ -22,7 +22,12 @@ struct Args {
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let args = Args::parse();
+    let raw: Vec<String> = std::env::args().collect();
+    if !raw.iter().any(|a| a == "--classic") {
+        suite_window(raw);
+        return Ok(());
+    }
+    let args = Args::parse_from(raw.iter().filter(|a| *a != "--classic"));
     if args.smoke {
         return run_smoke_checks();
     }
@@ -47,4 +52,45 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }),
     )
     .map_err(|e| format!("Eframe runtime error: {e}").into())
+}
+
+/// The standard craft window (suite shell).
+fn suite_window(raw: Vec<String>) {
+    use craft_biz_ui::app::{self, Args as ShellArgs, Shell};
+    use spendcraft_app::suite::{settings_file, SpendSuite};
+    let args = match ShellArgs::parse_from(raw.into_iter().skip(1)) {
+        Ok(a) => a,
+        Err(e) => {
+            eprintln!("{e}");
+            std::process::exit(if e == app::HELP { 0 } else { 2 });
+        }
+    };
+    let suite = match SpendSuite::open(resolve_db(args.db.clone())) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("spendcraft: {e}");
+            std::process::exit(1);
+        }
+    };
+    let settings = settings_file();
+    if let Some(parent) = settings.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let mut sh = Shell::new(suite, Some(settings)).with_args(&args);
+    if args.smoke {
+        match sh.smoke() {
+            Ok(v) => {
+                println!("{}", serde_json::to_string_pretty(&v).unwrap_or_default());
+                std::process::exit(0);
+            }
+            Err(e) => {
+                eprintln!("smoke: {e}");
+                std::process::exit(1);
+            }
+        }
+    }
+    if let Err(e) = sh.run(args.size.or(Some((1280.0, 800.0)))) {
+        eprintln!("{e}");
+        std::process::exit(1);
+    }
 }
