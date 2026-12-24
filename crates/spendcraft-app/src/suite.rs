@@ -139,14 +139,20 @@ impl SuiteApp for SpendSuite {
 
     fn wiring(&self) -> Wiring {
         (
-            vec![("travel.logged", "TeamCraft: a logged trip that becomes a claim")],
+            vec![(
+                "travel.logged",
+                "TeamCraft: a logged trip that becomes a claim",
+            )],
             vec![
                 (
                     "expense.approved",
                     "BillCraft / BuchCraft: an approved claim to book",
                 ),
                 ("expense.rejected", "TeamCraft: a rejected claim"),
-                ("reimbursement.batched", "BuchCraft and BillCraft: a SEPA batch was made"),
+                (
+                    "reimbursement.batched",
+                    "BuchCraft and BillCraft: a SEPA batch was made",
+                ),
             ],
         )
     }
